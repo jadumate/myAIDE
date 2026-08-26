@@ -51,7 +51,7 @@ Requires Python 3.12 on Windows. Newer Python versions may not have a
 PySide6 wheel yet, so the virtualenv is created explicitly with 3.12.
 
 ```bat
-git clone https://github.com/Jadumate/myAIDE.git
+git clone https://github.com/jadumate/myAIDE.git
 cd myAIDE
 py -3.12 -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt

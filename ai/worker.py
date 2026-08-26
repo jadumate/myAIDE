@@ -16,11 +16,19 @@ class AnalyzeWorker(QThread):
     succeeded = Signal(dict)
     failed = Signal(str)  # message to show the user
 
-    def __init__(self, client: AIClient, language: str, code: str, parent=None):
+    def __init__(
+        self,
+        client: AIClient,
+        language: str,
+        code: str,
+        parent=None,
+        fill_in: bool = False,
+    ):
         super().__init__(parent)
         self._client = client
         self._language = language
         self._code = code
+        self._fill_in = fill_in
         self._cancelled = False
 
     def cancel(self) -> None:
@@ -29,7 +37,10 @@ class AnalyzeWorker(QThread):
 
     def run(self) -> None:
         try:
-            result = self._client.analyze_code(self._language, self._code)
+            if self._fill_in:
+                result = self._client.fill_code(self._language, self._code)
+            else:
+                result = self._client.analyze_code(self._language, self._code)
         except AIError as exc:
             if not self._cancelled:
                 self.failed.emit(exc.user_message)

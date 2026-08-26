@@ -24,7 +24,9 @@ OUTPUT_LANGUAGE_LABEL = {KO: "KR", EN: "EN"}
 UI_STRINGS: dict[str, str] = {
     # --- menus ---
     "menu.file": "&File",
-    "menu.open": "&Open...",
+    "menu.open": "&Open File...",
+    "menu.open_folder": "Open &Folder...",
+    "menu.close_folder": "Close Folder",
     "menu.save": "&Save",
     "menu.save_as": "Save &As...",
     "menu.exit": "E&xit",
@@ -34,12 +36,20 @@ UI_STRINGS: dict[str, str] = {
     "menu.cut": "Cu&t",
     "menu.copy": "&Copy",
     "menu.paste": "&Paste",
+    "menu.view": "&View",
+    "menu.show_explorer": "Show &Explorer",
+    "menu.show_all_files": "Show &All Files",
     "menu.ai": "AI",
     "menu.settings": "Se&ttings...",
     # --- sidebar ---
     "side.heading": "AI Analysis",
     "side.analyze": "AI",
     "side.analyze_tip": "Analyze the selected code with AI (Ctrl+Shift+A)",
+    "side.analyze_mock": "AI [Mock]",
+    "side.analyze_mock_tip": (
+        "Stub client: canned answers, no API call.\n"
+        "Restart without /mock to use the real AI."
+    ),
     "side.output_tip": "Language the AI answers in",
     "side.retry": "Retry",
     "side.open_settings": "Open Settings",
@@ -54,6 +64,12 @@ UI_STRINGS: dict[str, str] = {
     "side.no_intent": "No explanation was provided.",
     # --- status (SPEC v0.1 section 17) ---
     "state.busy": "Analyzing...",
+    "state.filling": "Writing code for the selection...",
+    "state.fill_done": "Generated code for the selection",
+    "state.fill_stale": (
+        "The code around the selection changed. Please run it again."
+    ),
+    "state.fill_applied": "Inserted candidate {which}. (Ctrl+Z to undo)",
     "state.done": "Analysis complete",
     "state.stale": "The code changed after the analysis. Please analyze again.",
     "state.applied": "Applied alternative {which}. (Ctrl+Z to undo)",
@@ -71,6 +87,13 @@ UI_STRINGS: dict[str, str] = {
         "The selection is too large. (max {lines} lines / {chars} chars)\n"
         "Please select a smaller range."
     ),
+    # --- explorer ---
+    "explorer.title": "Explorer",
+    "explorer.empty": "No folder opened.",
+    "explorer.open_button": "Open Folder...",
+    "explorer.open_title": "Open Folder",
+    "explorer.filtered": "Source files only",
+    "explorer.all_files": "All files",
     # --- files ---
     "file.open_title": "Open File",
     "file.save_as_title": "Save As",

@@ -4,6 +4,8 @@ Phase 1: editor shell, open/save, encoding, close confirmation, undo/redo.
 Phase 2: AI sidebar, worker thread, snapshot check, reindent, apply A/B.
 Phase 3: settings dialog and the real OpenAI-compatible client.
 Phase 4: size limit, error handling and UI polish.
+Later:   left file explorer (a Beta 2 item pulled forward as a convenience;
+         editing and analysis are still single-file, single-selection).
 
 All user-visible text comes from core.i18n. The UI is English only.
 """
@@ -29,9 +31,16 @@ from config import settings
 from core import fileio, i18n, indent
 from core.i18n import tr
 from core.language import EXT_MAP, PLAIN_TEXT, detect_language
-from core.selection import SelectionSnapshot, check_size, is_still_valid
+from core.selection import (
+    SelectionSnapshot,
+    build_fill_context,
+    check_size,
+    is_blank_code,
+    is_still_valid,
+)
 from ui.ai_sidebar import AiSidebar
 from ui.editor import CodeEditor
+from ui.file_explorer import FileExplorer
 from ui.settings_dialog import SettingsDialog
 
 FILE_FILTER = tr(
@@ -50,6 +59,7 @@ class MainWindow(QMainWindow):
     def __init__(self, client: AIClient | None = None):
         super().__init__()
         self.current_path: str | None = None
+        self.current_folder: str | None = None
         self.current_encoding = "UTF-8"
         self.language = PLAIN_TEXT
 
@@ -66,6 +76,7 @@ class MainWindow(QMainWindow):
         self._build_ui()
         self._build_menu()
         self._connect_signals()
+        self.sidebar.set_stub_mode(self.client.is_stub)
         self._update_title()
         self._update_status()
 
@@ -75,21 +86,22 @@ class MainWindow(QMainWindow):
 
     def _build_ui(self) -> None:
         self.splitter = QSplitter(Qt.Horizontal)
+
+        self.explorer = FileExplorer()
+        self.splitter.addWidget(self.explorer)
         self.splitter.addWidget(self.editor)
 
         self.sidebar = AiSidebar()
         self.splitter.addWidget(self.sidebar)
 
-        self.splitter.setStretchFactor(0, settings.SPLITTER_RATIO[0])
-        self.splitter.setStretchFactor(1, settings.SPLITTER_RATIO[1])
         total = settings.WINDOW_WIDTH
+        for index, weight in enumerate(settings.SPLITTER_RATIO):
+            self.splitter.setStretchFactor(index, weight)
         self.splitter.setSizes(
-            [
-                total * settings.SPLITTER_RATIO[0] // 100,
-                total * settings.SPLITTER_RATIO[1] // 100,
-            ]
+            [total * weight // 100 for weight in settings.SPLITTER_RATIO]
         )
         self.splitter.setChildrenCollapsible(False)
+        self.explorer.setMinimumWidth(180)
         self.editor.setMinimumWidth(320)
         self.sidebar.setMinimumWidth(300)
         self.setCentralWidget(self.splitter)
@@ -105,10 +117,20 @@ class MainWindow(QMainWindow):
         self.act_save.setShortcut(QKeySequence.Save)
         self.act_save_as = QAction(tr("menu.save_as"), self)
         self.act_save_as.setShortcut(QKeySequence.SaveAs)
+        self.act_open_folder = QAction(tr("menu.open_folder"), self)
+        self.act_open_folder.setShortcut(QKeySequence("Ctrl+Shift+O"))
+        self.act_close_folder = QAction(tr("menu.close_folder"), self)
+        self.act_close_folder.setEnabled(False)
         self.act_settings = QAction(tr("menu.settings"), self)
         self.act_exit = QAction(tr("menu.exit"), self)
         self.act_exit.setShortcut(QKeySequence.Quit)
-        for act in (self.act_open, self.act_save, self.act_save_as):
+        for act in (
+            self.act_open,
+            self.act_open_folder,
+            self.act_close_folder,
+            self.act_save,
+            self.act_save_as,
+        ):
             file_menu.addAction(act)
         file_menu.addSeparator()
         file_menu.addAction(self.act_settings)
@@ -132,6 +154,16 @@ class MainWindow(QMainWindow):
         for act in (self.act_cut, self.act_copy, self.act_paste):
             edit_menu.addAction(act)
 
+        view_menu = self.menuBar().addMenu(tr("menu.view"))
+        self.act_show_explorer = QAction(tr("menu.show_explorer"), self)
+        self.act_show_explorer.setCheckable(True)
+        self.act_show_explorer.setChecked(True)
+        self.act_show_all_files = QAction(tr("menu.show_all_files"), self)
+        self.act_show_all_files.setCheckable(True)
+        self.act_show_all_files.setChecked(False)
+        view_menu.addAction(self.act_show_explorer)
+        view_menu.addAction(self.act_show_all_files)
+
         # [AI] on the menu bar runs the analysis directly - no submenu.
         self.act_analyze = QAction(tr("menu.ai"), self)
         self.act_analyze.setShortcut(QKeySequence("Ctrl+Shift+A"))
@@ -141,6 +173,12 @@ class MainWindow(QMainWindow):
         self.act_open.triggered.connect(self.on_open)
         self.act_save.triggered.connect(self.on_save)
         self.act_save_as.triggered.connect(self.on_save_as)
+        self.act_open_folder.triggered.connect(self.on_open_folder)
+        self.act_close_folder.triggered.connect(self.on_close_folder)
+        self.act_show_explorer.toggled.connect(self.on_toggle_explorer)
+        self.act_show_all_files.toggled.connect(self.explorer.set_show_all_files)
+        self.explorer.fileActivated.connect(self.on_explorer_file)
+        self.explorer.openFolderRequested.connect(self.on_open_folder)
         self.act_settings.triggered.connect(self.on_settings)
         self.act_exit.triggered.connect(self.close)
 
@@ -206,7 +244,7 @@ class MainWindow(QMainWindow):
         if self._applying or self.snapshot is None or self.result is None:
             return
         if not is_still_valid(self.editor.toPlainText(), self.snapshot):
-            self.sidebar.mark_stale()
+            self.sidebar.mark_stale(fill_in=self.snapshot.fill_in)
 
     # ------------------------------------------------------------------
     # files
@@ -247,8 +285,41 @@ class MainWindow(QMainWindow):
         self.snapshot = None
         self.result = None
         self.sidebar.show_idle()
+        self.explorer.select_path(path)
         self._update_title()
         self._update_status()
+
+    def on_open_folder(self) -> None:
+        """Show a folder in the explorer. Does not touch the open document."""
+        path = QFileDialog.getExistingDirectory(
+            self, tr("explorer.open_title"), self.current_folder or ""
+        )
+        if not path:
+            return
+        if not self.explorer.set_root(path):
+            return
+        self.current_folder = path
+        self.act_close_folder.setEnabled(True)
+        if not self.act_show_explorer.isChecked():
+            self.act_show_explorer.setChecked(True)
+        self.explorer.select_path(self.current_path)
+
+    def on_close_folder(self) -> None:
+        self.explorer.clear_root()
+        self.current_folder = None
+        self.act_close_folder.setEnabled(False)
+
+    def on_explorer_file(self, path: str) -> None:
+        """Opening from the tree goes through the same guard as File > Open."""
+        if path == self.current_path:
+            return
+        if not self._confirm_discard_changes():
+            self.explorer.select_path(self.current_path)
+            return
+        self._load_file(path)
+
+    def on_toggle_explorer(self, visible: bool) -> None:
+        self.explorer.setVisible(visible)
 
     def on_save(self) -> bool:
         if not self.current_path:
@@ -310,12 +381,15 @@ class MainWindow(QMainWindow):
         """
         if self.worker is not None and self.worker.isRunning():
             return
-        if self.snapshot is not None and is_still_valid(
-            self.editor.toPlainText(), self.snapshot
-        ):
+        if self.snapshot is None:
+            self.on_analyze()
+            return
+        if is_still_valid(self.editor.toPlainText(), self.snapshot):
             self._start_analysis(self.snapshot)
             return
-        self.on_analyze()
+        # The code moved under it. Retry must not quietly turn into a
+        # different request - say so and let the user start a new one.
+        self.sidebar.mark_stale(fill_in=self.snapshot.fill_in)
 
     def on_analyze(self) -> None:
         if self.worker is not None and self.worker.isRunning():
@@ -326,16 +400,30 @@ class MainWindow(QMainWindow):
             self.sidebar.show_config_required(tr("err.config"))
             return
 
-        if not self.editor.has_selection():
-            self.sidebar.show_notice(tr("state.select_first"))
-            return
+        document = self.editor.toPlainText()
+        if self.editor.has_selection():
+            start, end = self.editor.selection_range()
+        else:
+            # No selection: the caret alone marks the spot to write at.
+            start = end = self.editor.textCursor().position()
+        selected = document[start:end]
 
-        start, end = self.editor.selection_range()
+        # A blank selection - empty, or a stub like a signature plus `pass` -
+        # is a request to write code, not to review it.
+        fill_in = is_blank_code(selected)
+        if selected.strip():
+            base_indent = indent.base_indent_of(selected)
+        else:
+            base_indent = indent.indent_of_line(document, start)
+
         snapshot = SelectionSnapshot(
             start=start,
             end=end,
-            text=self.editor.text_in_range(start, end),
+            text=selected,
             language=self.language,
+            fill_in=fill_in,
+            base_indent=base_indent,
+            context=build_fill_context(document, start, end) if fill_in else "",
         )
         too_large = check_size(snapshot)
         if too_large:
@@ -349,8 +437,13 @@ class MainWindow(QMainWindow):
         self.snapshot = snapshot
         self.result = None
 
-        self.sidebar.show_busy()
-        self.worker = AnalyzeWorker(self.client, snapshot.language, snapshot.text)
+        self.sidebar.show_busy(fill_in=snapshot.fill_in)
+        self.worker = AnalyzeWorker(
+            self.client,
+            snapshot.language,
+            snapshot.payload,
+            fill_in=snapshot.fill_in,
+        )
         self.worker.succeeded.connect(self._on_analysis_done)
         self.worker.failed.connect(self._on_analysis_failed)
         self.worker.finished.connect(self._on_worker_finished)
@@ -358,7 +451,9 @@ class MainWindow(QMainWindow):
 
     def _on_analysis_done(self, result: dict) -> None:
         self.result = result
-        self.sidebar.show_result(result)
+        self.sidebar.show_result(
+            result, fill_in=self.snapshot is not None and self.snapshot.fill_in
+        )
         # The code may have changed while the request was in flight.
         self._on_document_changed()
 
@@ -386,10 +481,10 @@ class MainWindow(QMainWindow):
 
         # The button should already be locked; this is the last line of defence.
         if not is_still_valid(self.editor.toPlainText(), self.snapshot):
-            self.sidebar.mark_stale()
+            self.sidebar.mark_stale(fill_in=self.snapshot.fill_in)
             return
 
-        new_text = indent.apply_to_selection(alternative["code"], self.snapshot.text)
+        new_text = indent.reindent(alternative["code"], self.snapshot.base_indent)
 
         # One undo unit. Without this, Ctrl+Z has to be pressed many times.
         self._applying = True
@@ -404,7 +499,7 @@ class MainWindow(QMainWindow):
 
         self.editor.setFocus()
 
-        self.sidebar.mark_applied(which)
+        self.sidebar.mark_applied(which, fill_in=self.snapshot.fill_in)
         self.snapshot = None
         self.result = None
 

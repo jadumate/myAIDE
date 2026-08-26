@@ -111,7 +111,9 @@ def test_selection_logic() -> None:
 
     small = SelectionSnapshot(0, 5, "a\nb\nc", "Python")
     check(check_size(small) is None, "size limit ok")
-    big = SelectionSnapshot(0, 0, "x\n" * 500, "Python")
+    # start == end now means fill-in, so a size fixture needs a real range.
+    big_text = "x\n" * 500
+    big = SelectionSnapshot(0, len(big_text), big_text, "Python")
     check(check_size(big) is not None, "size limit exceeded detected")
 
 
@@ -135,16 +137,19 @@ def test_loop(app) -> None:
     w._load_file(str(HERE / "sample.cpp"))
     original = w.editor.toPlainText()
 
-    # analyze with nothing selected -> no request
+    # An empty selection is a fill-in request, not an error. Let it finish
+    # so it does not block the analysis that follows.
     cursor = w.editor.textCursor()
     cursor.clearSelection()
     w.editor.setTextCursor(cursor)
     w.on_analyze()
-    check(w.worker is None, "no request without a selection")
+    check(w.worker is not None, "an empty selection starts a fill-in")
+    check(w.snapshot.fill_in, "the empty-selection request is a fill-in")
     check(
-        w.sidebar.status_label.text() == i18n.tr("state.select_first"),
-        "select-first notice",
+        w.sidebar.status_label.text() == i18n.tr("state.filling"),
+        "fill-in status shown",
     )
+    check(wait_for_worker(w), "fill-in finished")
 
     # select the indented for loop
     select(w.editor, "    for (int i", "    }")
@@ -254,7 +259,11 @@ def test_menu_bar_ai(app) -> None:
     w._load_file(str(HERE / "sample.cpp"))
 
     check(w.act_analyze in w.menuBar().actions(), "[AI] sits on the menu bar")
-    check(w.sidebar.analyze_button.text() == "AI", "sidebar button is labelled AI")
+    # These windows use the stub, so the button carries the [Mock] label.
+    check(
+        w.sidebar.analyze_button.text() == i18n.tr("side.analyze_mock"),
+        "sidebar button is labelled AI [Mock] for the stub",
+    )
     check(w.act_analyze.menu() is None, "[AI] has no submenu")
     check(w.act_analyze.text() == i18n.tr("menu.ai"), "[AI] label")
 

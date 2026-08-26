@@ -22,6 +22,19 @@ def base_indent_of(selected_text: str) -> str:
     return leading_whitespace(selected_text.split("\n", 1)[0])
 
 
+def indent_of_line(document_text: str, position: int) -> str:
+    """Leading whitespace of the line holding `position`.
+
+    An empty selection carries no text to take an indent from, so fill-in
+    uses the caret's own line instead. (base_indent_of would return "".)
+    """
+    line_start = document_text.rfind("\n", 0, position) + 1
+    line_end = document_text.find("\n", position)
+    if line_end == -1:
+        line_end = len(document_text)
+    return leading_whitespace(document_text[line_start:line_end])
+
+
 def dedent(code: str) -> str:
     """Remove the whitespace prefix common to all non-empty lines."""
     lines = code.split("\n")

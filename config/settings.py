@@ -17,12 +17,17 @@ EDITOR_FONT_SIZE = 12
 # --- window ---
 WINDOW_WIDTH = 1400
 WINDOW_HEIGHT = 900
-SPLITTER_RATIO = (70, 30)
+# explorer : editor : AI sidebar
+SPLITTER_RATIO = (18, 52, 30)
 
 # --- AI request limits (SPEC v0.2 - A5) ---
 MAX_SELECTION_LINES = 400
 MAX_SELECTION_CHARS = 8000
 REQUEST_TIMEOUT_SEC = 60
+
+# Lines of surrounding code sent with a fill-in request, each side of the
+# caret. Enough for the local function; small enough to keep cost steady.
+FILL_CONTEXT_LINES = 40
 
 # --- file I/O (SPEC v0.2 - A5) ---
 READ_ENCODINGS = ["utf-8", "cp949"]

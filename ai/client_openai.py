@@ -41,13 +41,23 @@ class OpenAIClient(AIClient):
         return settings.is_configured()
 
     def analyze_code(self, language: str, selected_code: str) -> dict:
+        return self._request(
+            prompt.build_messages(
+                language, selected_code, self.response_language
+            )
+        )
+
+    def fill_code(self, language: str, context: str) -> dict:
+        return self._request(
+            prompt.build_fill_messages(
+                language, context, self.response_language
+            )
+        )
+
+    def _request(self, messages: list[dict]) -> dict:
         config = settings.load_settings()
         if not (config["api_key"] and config["model"] and config["base_url"]):
             raise AIConfigError()
-
-        messages = prompt.build_messages(
-            language, selected_code, self.response_language
-        )
 
         response = self._post(config, messages, json_mode=self._supports_json_mode)
 

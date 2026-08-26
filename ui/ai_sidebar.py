@@ -128,6 +128,7 @@ class AiSidebar(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.is_stub = False
         self._build()
         self.show_idle()
 
@@ -241,6 +242,24 @@ class AiSidebar(QWidget):
         """Programming language of the open file."""
         self.language_label.setText(tr("side.language", lang=language))
 
+    def set_stub_mode(self, is_stub: bool) -> None:
+        """Mark the button when a stub client is answering.
+
+        Canned answers look like real ones until you read them closely, so
+        the mode has to be visible without opening a menu.
+        """
+        self.is_stub = is_stub
+        if is_stub:
+            self.analyze_button.setText(tr("side.analyze_mock"))
+            self.analyze_button.setToolTip(tr("side.analyze_mock_tip"))
+            self.analyze_button.setStyleSheet(
+                "QPushButton { color: #b9770e; font-weight: bold; }"
+            )
+        else:
+            self.analyze_button.setText(tr("side.analyze"))
+            self.analyze_button.setToolTip(tr("side.analyze_tip"))
+            self.analyze_button.setStyleSheet("")
+
     def sync_output_language(self) -> None:
         self.lang_combo.sync()
 
@@ -261,11 +280,11 @@ class AiSidebar(QWidget):
         self.status_label.clear()
         self._set_result_visible(False)
 
-    def show_busy(self) -> None:
+    def show_busy(self, fill_in: bool = False) -> None:
         self.analyze_button.setEnabled(False)
         self.retry_button.setVisible(False)
         self.settings_button.setVisible(False)
-        self._set_status(tr("state.busy"))
+        self._set_status(tr("state.filling" if fill_in else "state.busy"))
 
     def show_error(self, message: str) -> None:
         self.analyze_button.setEnabled(True)
@@ -292,11 +311,11 @@ class AiSidebar(QWidget):
     # result
     # ------------------------------------------------------------------
 
-    def show_result(self, result: dict) -> None:
+    def show_result(self, result: dict, fill_in: bool = False) -> None:
         self.analyze_button.setEnabled(True)
         self.retry_button.setVisible(False)
         self.settings_button.setVisible(False)
-        self._set_status(tr("state.done"))
+        self._set_status(tr("state.fill_done" if fill_in else "state.done"))
 
         self._set_result_visible(True)
         self.intent_label.setText(result.get("intent") or tr("side.no_intent"))
@@ -319,14 +338,21 @@ class AiSidebar(QWidget):
             if block.has_content:
                 block.apply_button.setEnabled(enabled)
 
-    def mark_stale(self) -> None:
+    def mark_stale(self, fill_in: bool = False) -> None:
         self.set_apply_enabled(False)
-        self._set_status(tr("state.stale"), is_error=True)
+        self._set_status(
+            tr("state.fill_stale" if fill_in else "state.stale"), is_error=True
+        )
 
-    def mark_applied(self, which: str) -> None:
+    def mark_applied(self, which: str, fill_in: bool = False) -> None:
         """Prevent applying the same result twice. (A2)"""
         self.set_apply_enabled(False)
-        self._set_status(tr("state.applied", which="A" if which == "a" else "B"))
+        self._set_status(
+            tr(
+                "state.fill_applied" if fill_in else "state.applied",
+                which="A" if which == "a" else "B",
+            )
+        )
 
     def _set_result_visible(self, visible: bool) -> None:
         for widget in self._result_widgets:

@@ -34,7 +34,20 @@ from core import i18n
 MOCK_DELAY_SEC = 1.5
 
 _CPP = {
-    "intent": "Doubles each element of `data` and appends it to `result`.",
+    "intent": (
+        "Builds a new sequence in which every element of the input is "
+        "doubled. The fragment reads from the vector `data` and appends to "
+        "`result`, which is expected to already exist in the surrounding "
+        "scope. It walks `data` by index, from 0 up to but not including "
+        "`data.size()`, so every element is visited exactly once and the "
+        "original order is preserved. On each step it reads `data[i]`, "
+        "multiplies it by two, and pushes the product onto the back of "
+        "`result`. Nothing is removed or reordered, and `data` itself is "
+        "left untouched. The loop has no early exit and no error handling, "
+        "so an empty input simply produces no appends. It assumes `result` "
+        "is a container supporting push_back and that the doubled values "
+        "still fit in the element type."
+    ),
     "warnings": [
         "For large inputs, repeated push_back causes repeated reallocation "
         "and may hurt performance.",
@@ -57,7 +70,16 @@ _CPP = {
 }
 
 _GENERIC = {
-    "intent": "This is where the intent of the selected code goes.",
+    "intent": (
+        "This is the stub explanation, shown in place of a real analysis. "
+        "It is deliberately several sentences long so the sidebar layout "
+        "can be checked without spending an API call. The real client "
+        "returns the same shape: what the code produces, the inputs it "
+        "reads, the outputs or side effects it causes, and how it gets "
+        "there step by step. It also covers control flow that is not "
+        "obvious at a glance and the assumptions the fragment makes. "
+        "Nothing here reflects the code you actually selected."
+    ),
     "warnings": ["This is a fixed stub response, not a real analysis."],
     "alternative_a": {
         "description": "Readability-first alternative.",
@@ -71,10 +93,24 @@ _GENERIC = {
 
 
 class MockClient(AIClient):
+    is_stub = True
+
     def __init__(self, mode: str | None = None, delay: float = MOCK_DELAY_SEC):
         self.mode = mode or os.environ.get("MYAIDE_MOCK_MODE", "ok")
         self.delay = delay
         self.response_language = i18n.output_language()
+
+    def fill_code(self, language: str, context: str) -> dict:
+        result = self.analyze_code(language, context)
+        if result.get("alternative_a"):
+            result["alternative_a"] = dict(
+                result["alternative_a"], description="Stub fill-in candidate A."
+            )
+        if result.get("alternative_b"):
+            result["alternative_b"] = dict(
+                result["alternative_b"], description="Stub fill-in candidate B."
+            )
+        return result
 
     def analyze_code(self, language: str, selected_code: str) -> dict:
         time.sleep(self.delay)

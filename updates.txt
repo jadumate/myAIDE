@@ -2,15 +2,17 @@ myAIDE 개발 진행 기록
 =====================================================
 
 작성일  : 2026-08-25
-최종갱신: 2026-08-26
-상태    : *** Alpha v0.1 완료 *** (Phase 1~5)
-          완료 기준 18개 전부 확인, 실제 API 왕복 성공
-테스트  : 239개 전부 통과 (24 / 82 / 67 / 66)
-코드량  : Python 26개 파일, 약 3,100줄 (테스트 포함)
+최종갱신: 2026-08-26 (2일차 오후)
+상태    : *** Alpha v0.1 완료 *** (Phase 1~5) + Alpha 이후 개선 진행 중
+테스트  : 366개 전부 통과 (24 / 84 / 70 / 66 / 44 / 78)
+코드량  : Python 28개 파일
 
   1일차(08-25): Phase 1~4  - 스펙 작성, 구현, 테스트
   2일차(08-26): Phase 5    - 실제 API 검증, 완료 기준 확인
                              myaide.bat 추가
+                             GitHub 공개 배포
+               Alpha 이후 - 파일 탐색기, Mock 표시,
+                             intent 확장, fill-in
 
 
 =====================================================
@@ -98,6 +100,8 @@ v0.1 검토에서 나온 지적을 두 갈래로 나눴다.
       .venv\Scripts\python.exe tests\smoke_phase2.py
       .venv\Scripts\python.exe tests\smoke_phase3.py
       .venv\Scripts\python.exe tests\smoke_phase4.py
+      .venv\Scripts\python.exe tests\smoke_explorer.py
+      .venv\Scripts\python.exe tests\smoke_fillin.py
 
 
 =====================================================
@@ -112,6 +116,7 @@ v0.1 검토에서 나온 지적을 두 갈래로 나눴다.
     |    +-- main_window.py        메뉴, 스플리터, 파일, 분석/적용 배선
     |    +-- editor.py             QPlainTextEdit, 고정폭, 선택 API
     |    +-- ai_sidebar.py         4개 영역 + 언어 드롭다운 + [AI]
+    |    +-- file_explorer.py      왼쪽 폴더 트리
     |    +-- settings_dialog.py    Base URL / API Key / Model
     |
     +-- ai/
@@ -124,6 +129,7 @@ v0.1 검토에서 나온 지적을 두 갈래로 나눴다.
     |
     +-- core/
     |    +-- selection.py          스냅샷 / 검증 / 크기 체크
+    |    |                         + fill-in 판별과 문맥 수집
     |    +-- indent.py             dedent / reindent
     |    +-- language.py           확장자 -> 언어
     |    +-- fileio.py             인코딩 처리
@@ -135,7 +141,10 @@ v0.1 검토에서 나온 지적을 두 갈래로 나눴다.
     +-- tests/
          +-- sample.cpp            C++ 검증용 (들여쓰기된 for 루프)
          +-- sample.py             Python 검증용
+         +-- sample_fillin.py      fill-in 검증용
          +-- smoke_phase1~4.py     오프스크린 스모크 테스트
+         +-- smoke_explorer.py     탐색기 테스트
+         +-- smoke_fillin.py       fill-in 테스트
 
   원칙 유지: ui/ 는 ai/ 의 구현체를 직접 import 하지 않는다.
              client_base 의 인터페이스만 본다.
@@ -392,45 +401,175 @@ v0.1 검토에서 나온 지적을 두 갈래로 나눴다.
 
 
 =====================================================
-11. 남은 할 일 (Alpha 완료 이후)
+11. 2일차 오후 - GitHub 배포와 Alpha 이후 개선
 =====================================================
 
-  Alpha v0.1 은 완료됐다. 아래는 그 다음 후보이며,
-  어느 것도 Alpha 를 막고 있지 않다.
+--- 11.1 GitHub 공개 배포 ---
 
---- 11.1 정리 작업 ---
+  저장소: https://github.com/jadumate/myAIDE  (Public, MIT)
 
-    [ ] git 초기 커밋
-        아직 커밋이 하나도 없다. 전부 untracked 상태다.
-        Beta 작업을 시작하기 전에 반드시 만들어 둘 것.
+  배포 전에 처리한 것:
+    - git 전역 설정이 깨져 있었다.
+        user.name  = 'Jadumate          (따옴표가 하나 섞임)
+        user.email = 'jadumate@gmail.com'
+      이대로면 커밋 작성자가 깨진다. 전역 설정을 고쳤다.
+      주의: 이전에 만든 다른 저장소의 기존 커밋은 그대로 깨져 있다.
+            히스토리를 다시 쓰지 않는 한 안 바뀐다.
+    - README.md 작성 (설치/실행/설정 + 설계 결정 설명)
+    - LICENSE (MIT)
+    - gh CLI 설치 후 로그인 -> gh repo create --public --push
+
+  민감 파일 유출 없음을 원격 트리에서 직접 확인했다.
+  settings.json 은 .gitignore 되어 있고 실제로는 %APPDATA% 에 있다.
+
+
+--- 11.2 왼쪽 파일 탐색기 ---
+
+  스펙상 "프로젝트 폴더 열기"는 Beta 2 항목이다.
+  다만 탐색기는 파일을 여는 편의일 뿐 다중 파일 분석과는 다르므로,
+  Beta 2 항목을 앞당기는 것으로 기록하고 진행했다.
+  AI 분석은 여전히 현재 파일의 선택 영역만 다룬다. (테스트로 고정)
+
+  3분할 구성:  Explorer 18% | Editor 52% | AI Sidebar 30%
+
+  - File > Open Folder... (Ctrl+Shift+O)
+  - 폴더가 없으면 [Open Folder...] 버튼이 있는 안내 화면
+  - 더블클릭/Enter 로 파일 열기, 현재 파일 자동 하이라이트
+  - View > Show Explorer / Show All Files
+    (기본은 소스 파일만 표시)
+  - 트리에서 파일을 여는 것도 File > Open 과 같은 저장 확인 관문을 거친다
+
+  구현 중 걸린 것:
+    - QFileSystemModel 은 PySide6 에서 QtGui 가 아니라 QtWidgets 에 있다.
+      (Qt6 C++ 와 다르다)
+    - _load_file 에 하이라이트 갱신을 넣는 편집이 조용히 무시됐다.
+      앞서 핸들러들을 _load_file 과 on_save 사이에 삽입해서
+      앵커 문자열이 더 이상 일치하지 않았는데, 치환이 실패해도
+      오류가 나지 않았다. 테스트가 잡아냈다.
+    - QFileSystemModel 은 디렉터리를 비동기로 읽는다.
+      테스트에서 set_root 직후에 바로 확인하면 비어 있다.
+
+
+--- 11.3 Mock 모드 표시 ---
+
+  실제로 겪은 문제: /mock 으로 띄운 창에서 Python 파일을 분석했더니
+  A/B 제안이 둘 다 "pass" 로 나왔다. 스텁의 비-C 언어 응답이
+  문자 그대로 pass 였기 때문이다. 실제 AI 결과로 오해하기 쉽다.
+
+  대응:
+    - AIClient 에 is_stub 플래그. MockClient 만 True.
+    - 스텁일 때 사이드바 버튼이 [AI] 대신 "AI [Mock]" 으로 바뀌고
+      색이 달라진다. 툴팁에 이유를 적는다.
+    - 스텁 응답의 intent 앞에 "[stub, output language: ...]" 를 붙인다.
+
+
+--- 11.4 intent 를 5~10문장으로 ---
+
+  기존에는 한 줄 요약이라 설명으로서 값이 적었다.
+  프롬프트에서 다룰 내용을 지정했다:
+    목표 / 입력과 출력 / 단계별 동작 / 눈에 안 띄는 제어 흐름 / 전제
+
+  A/B 의 description 은 반대로 1~2문장으로 짧게 유지하도록 명시했다.
+  스텁 응답도 길게 바꿔서 API 없이 레이아웃을 확인할 수 있게 했다.
+
+
+--- 11.5 fill-in (빈 코드 채우기) ---
+
+  요청: 비어있는 코드를 선택하고 [AI] 를 누르면 채워줬으면 한다.
+
+      def get_exif_date(filepath: Path) -> str | None:
+
+          return ?
+
+  동작:
+    - 선택 영역이 "비어있는 코드"면 분석 대신 생성으로 간다.
+    - 선택 영역이 교체 대상이 되고, 주변 40줄이 문맥으로 간다.
+      문맥에서 선택 영역 자리는 <<<FILL HERE>>> 마커로 표시한다.
+    - 결과는 기존과 같은 형태다. 후보 A/B 두 개, Apply 를 눌러야 삽입,
+      Ctrl+Z 한 번에 복구.
+    - 선택이 아예 없으면 커서 위치에 채운다. (빈 범위)
+
+  "비어있는 코드" 판별 (core/selection.py - is_blank_code):
+    내용이 있는 줄이 하나도 없으면 비어있는 것으로 본다.
+    아래는 내용으로 치지 않는다.
+      - 빈 줄 / 공백
+      - 주석 (#, //, /*, *, 따옴표 3개)
+      - 선언 헤더 (: 또는 { 로 끝나는 줄)
+      - 플레이스홀더 (pass, ..., ?, return ?, return, TODO, }, {} 등)
+
+    중요: 이 판별은 순수 문자열 검사다. API 호출이 아니다.
+          모드가 무엇이든 [AI] 한 번에 요청은 정확히 한 번이다.
+          테스트로 못박아 뒀다. (session.calls == 1)
+
+  설계상 까다로웠던 두 가지:
+    1. 빈 범위는 스냅샷 검증이 통하지 않는다.
+       doc[pos:pos] 는 문서가 어떻게 바뀌든 항상 "" 라서
+       A2 보호막이 무력해진다.
+       -> fill-in 스냅샷은 문맥 문자열 자체를 저장하고,
+          Apply 시점에 같은 위치에서 문맥을 다시 만들어 비교한다.
+    2. 들여쓰기 기준이 다르다.
+       선택이 비어 있으면 base_indent_of("") 는 빈 문자열이다.
+       -> indent_of_line() 을 추가해 커서가 놓인 줄의 들여쓰기를 쓴다.
+          모델에는 "column zero 로 써라"고 지시하고 에디터가 재들여쓰기한다.
+
+  진행 중 만든 설계 결함을 하나 고쳤다:
+    Retry 가 조용히 fill-in 으로 바뀌는 문제.
+    오류 후 코드를 고치고 Retry 를 누르면 선택이 없으니
+    재시도 대신 커서 위치에 코드를 생성해 버린다.
+    사용자가 기대한 것과 전혀 다른 요청이다.
+    -> 스냅샷이 무효하면 아무것도 보내지 않고 "코드가 바뀌었다"고 알린다.
+
+
+--- 11.6 그 외 ---
+
+  - myaide.bat 추가 (2일차 오전)
+      myaide / myaide tests\sample.cpp / myaide /mock
+      %~dp0 + pushd 로 어느 폴더에서 실행해도 동작.
+      venv 가 없으면 만드는 방법을 안내하고 exit 1.
+      python.exe 를 쓴다. pythonw 면 오류 시 창이 흔적 없이 사라진다.
+      함정: for %%A in (%*) + call set 으로 인자를 모으면 조립이 깨진다.
+            cmd 의 지연 확장 문제. shift 루프로 바꿨다.
+
+  - 상태 문구를 선택 영역 기준으로 정리
+      Writing code for the selection... / Generated code for the selection
+
+  - 스플리터가 3분할이 되면서 SPLITTER_RATIO 를 (18, 52, 30) 으로 변경
+
+
+=====================================================
+12. 남은 할 일
+=====================================================
+
+  Alpha v0.1 은 완료됐다. 아래는 그 다음 후보다.
+
+--- 12.1 확인이 필요한 것 ---
+
+    [ ] fill-in 판별 규칙 실사용 검증
+        is_blank_code 는 휴리스틱이다.
+        오분류가 나오면 (분석할 것을 채우려 하거나 그 반대)
+        core/selection.py 의 PLACEHOLDERS 를 조정한다.
 
     [ ] 여러 언어로 A/B 축 확인
-        지금은 C++ 한 가지로만 실제 검증했다.
-        Python, JavaScript 등에서도 A(가독성) / B(성능/관용)가
+        지금은 C++ 와 Python 으로만 실제 검증했다.
+        JavaScript, Java 등에서도 A(가독성) / B(성능/관용)가
         의미 있게 갈리는지 봐야 한다.
-        안 갈리면 ai/prompt.py 의 INSTRUCTIONS 를 언어별로 손봐야 할 수 있다.
 
     [ ] 큰 파일에서의 체감 확인
-        지금까지 sample.cpp(18줄) 로만 써봤다.
         수백 줄짜리 실제 파일에서 스크롤/선택/적용이 편한지.
 
---- 11.2 보안 (B4) ---
+    [ ] README 렌더링 확인
+        GitHub 페이지에서 표와 다이어그램이 의도대로 보이는지.
+
+--- 12.2 보안 (B4) ---
 
     [ ] API Key 저장 방식 재검토
         현재: %APPDATA%/myAIDE/settings.json 에 평문.
         Alpha 에서 의도적으로 미룬 항목이다.
-        검토할 것:
-          - Windows DPAPI / Credential Manager 사용 여부
-          - 설정 파일 권한
-          - 키 유출 시 대응 범위
         코드 쪽 준비는 되어 있다. 키 접근이
         settings.load_api_key() / save_api_key() 두 함수로만
         한정되어 있어서 저장 방식만 갈아끼우면 된다.
 
---- 11.3 Beta 착수 여부 ---
-
-    Alpha 의 핵심 루프가 안정적으로 동작하는 것을 확인했으므로
-    이제 Beta 를 시작할 조건은 갖춰졌다. (v0.1 23절의 전제)
+--- 12.3 Beta 착수 여부 ---
 
     Beta 1 후보 (v0.1 22절):
         Intent Router / EXPLAIN / DEBUG / OPTIMIZE
@@ -442,12 +581,12 @@ v0.1 검토에서 나온 지적을 두 갈래로 나눴다.
         B6  문법 강조
         B7  언어 수동 선택 콤보박스
 
-    다만 착수 전에 11.1 의 "여러 언어로 A/B 축 확인" 은
-    먼저 하는 게 좋다. 프롬프트 구조가 Beta 의 기반이 되기 때문이다.
+    착수 전에 12.1 의 "여러 언어로 A/B 축 확인" 을 먼저 하는 게 좋다.
+    프롬프트 구조가 Beta 의 기반이 되기 때문이다.
 
 
 =====================================================
-12. 알아두면 좋은 것 (다음에 헷갈릴 만한 것)
+13. 알아두면 좋은 것 (다음에 헷갈릴 만한 것)
 =====================================================
 
   - 오프스크린(QT_QPA_PLATFORM=offscreen) 환경의 제약:

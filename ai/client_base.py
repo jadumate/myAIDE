@@ -59,6 +59,10 @@ class AIConfigError(AIError):
 class AIClient(ABC):
     """Common interface for every AI provider implementation."""
 
+    #: True for stub implementations. The UI marks them so canned answers
+    #: are never mistaken for a real analysis.
+    is_stub: bool = False
+
     #: Language the AI answers in; set by the sidebar [EN]/[KR] toggle.
     #: The analyze_code signature stays exactly as SPEC v0.1 section 11.
     response_language: str = i18n.EN
@@ -82,6 +86,15 @@ class AIClient(ABC):
             }
 
         Raises an AIError subclass on failure.
+        """
+        raise NotImplementedError
+
+    def fill_code(self, language: str, context: str) -> dict:
+        """Write code where the caret is. Same return shape as analyze_code.
+
+        `context` is the surrounding source with FILL_MARKER at the caret.
+        analyze_code keeps its SPEC v0.1 signature; fill-in is a separate
+        entry point rather than an extra argument.
         """
         raise NotImplementedError
 

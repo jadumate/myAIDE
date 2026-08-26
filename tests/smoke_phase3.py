@@ -188,6 +188,15 @@ def test_prompt() -> None:
     check("Language: C++" in user, "prompt names the language")
     check("for (int i = 0; ...) {}" in user, "prompt carries the code")
     check("readability" in user and "performance" in user, "prompt pins A/B axes")
+    check("5 to 10 sentences" in user, "prompt asks for a 5-10 sentence intent")
+    check(
+        "step by step" in user and "assumptions" in user,
+        "prompt says what the explanation must cover",
+    )
+    check(
+        "description` fields short" in user,
+        "prompt keeps the A/B descriptions short",
+    )
     check("English" in user, "prompt asks for English")
 
     ko = prompt.build_messages("Python", "pass", i18n.KO)[1]["content"]

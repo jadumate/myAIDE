@@ -241,8 +241,8 @@ def test_retry(app) -> None:
     w.on_retry()
     check(w.worker is None, "retry: no request when the code changed")
     check(
-        w.sidebar.status_label.text() == i18n.tr("state.select_first"),
-        "retry: asks for a fresh selection",
+        w.sidebar.status_label.text() == i18n.tr("state.stale"),
+        "retry: reports that the code moved",
     )
     check(len(session.calls) == 1, "retry: nothing extra sent")
     close(w)
